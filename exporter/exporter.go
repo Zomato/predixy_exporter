@@ -352,12 +352,18 @@ func (e *Exporter) addLatencyMetrics(buckets []Bucket, last Bucket, server bool,
 	var b float64
 	i := 0
 	j := 0
-	value := float64(0)
+	// The histogram's total count and sum must include all observations,
+	// even those outside its largest finite Prometheus bucket.
+	totalCount := last.count
+	totalValue := float64(last.value)
+	for _, bucket := range buckets {
+		totalCount += bucket.count
+		totalValue += float64(bucket.value)
+	}
 	count := uint64(0)
 	for i, b = range latencyBuckets {
 		for j < len(buckets) {
 			if float64(buckets[j].bound) <= b {
-				value += float64(buckets[j].value)
 				count += buckets[j].count
 				j++
 			} else {
@@ -384,19 +390,12 @@ func (e *Exporter) addLatencyMetrics(buckets []Bucket, last Bucket, server bool,
 		for ; i < len(latencyBuckets); i++ {
 			vc[latencyBuckets[i]] = count
 		}
-	} else {
-		for ; j < len(buckets); j++ {
-			value += float64(buckets[j].value)
-			count += buckets[j].count
-		}
-		count += last.count
 	}
-	value += float64(last.value)
 	var h prometheus.Metric
 	if server {
-		h = prometheus.MustNewConstHistogram(e.servLatencyDesc, count, value, vc, labels...)
+		h = prometheus.MustNewConstHistogram(e.servLatencyDesc, totalCount, totalValue, vc, labels...)
 	} else {
-		h = prometheus.MustNewConstHistogram(e.latencyDesc, count, value, vc, labels...)
+		h = prometheus.MustNewConstHistogram(e.latencyDesc, totalCount, totalValue, vc, labels...)
 	}
 	e.latencyMetrics = append(e.latencyMetrics, h)
 }
